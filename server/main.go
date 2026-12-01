@@ -48,6 +48,7 @@ type config struct {
 	ICEServers  json.RawMessage
 	PushSubject string
 	TTS         TTSConfig
+	Static      []StaticSpeaker
 }
 
 func loadConfig() config {
@@ -74,6 +75,11 @@ func loadConfig() config {
 		ice = "[]"
 	}
 	c.ICEServers = json.RawMessage(ice)
+	if st, err := ParseStaticSpeakers(os.Getenv("STATIC_SPEAKERS")); err != nil {
+		log.Printf("%v; ignoring it", err)
+	} else {
+		c.Static = st
+	}
 	if c.Interval > 0 && c.Interval < 15*time.Second {
 		c.Interval = 15 * time.Second
 	}
@@ -158,6 +164,7 @@ func newApp(c config) (*App, error) {
 		cfg: c, auth: NewAuth(c.ConfigDir + "/.session-secret"), store: st,
 		disc: NewDiscovery(c.Interval), media: media, pusher: pusher,
 	}
+	a.disc.SetStatic(c.Static)
 	a.hub = NewHub(st, pusher)
 	a.announcer = &Announcer{disc: a.disc, store: st, hub: a.hub, mediaBase: c.MediaBase, defVolume: c.DefVolume}
 	a.announcer.OnUpdate = func(h HistoryEntry) { a.hub.Broadcast(map[string]any{"t": "history", "entry": h}) }

@@ -11,26 +11,80 @@ A self-hosted **whole-home intercom**. One small container lets everyone in the 
 
 Built on the same stack as [ui-airconnect](https://github.com/mstras/ui-airconnect): a single dependency-free Go binary with an embedded web app, the same sign-in system, and the same mDNS/SSDP speaker discovery.
 
-| Phone | Room station |
-| --- | --- |
-| ![Phone](docs/phone.png) | ![Station](docs/station.png) |
+![Home Intercom on a room-station iPad and on phones](docs/hero.png)
 
 ## How it works
 
-```
- phone / tablet / station (web app, PWA)
-   │  WebSocket: presence, call signaling, live announcements
-   │  POST /api/announce: recorded voice, text or chime
-   ▼
- home-intercom (Go) ── ffmpeg ──► one normalised MP3 clip ──┬─► Chromecast / Nest   (Cast v2, Default Media Receiver)
-   │                                                        ├─► Sonos S2           (local audioClip API: ducks and resumes)
-   │                                                        ├─► Sonos S1 / DLNA    (UPnP AVTransport, then restores)
-   │                                                        └─► other phones and stations (played in the app, or a push notification)
-   │
-   └─ calls: WebRTC audio flows directly between the two devices; the server only relays offer/answer/ICE
+```mermaid
+flowchart LR
+    subgraph Senders["Senders"]
+        P1["📱 Phone / tablet<br/>hold to talk · type · chime"]
+        HA["🏠 Home Assistant<br/>or scripts (API token)"]
+    end
+
+    subgraph Server["home-intercom container"]
+        API["Go server<br/>API + WebSocket hub"]
+        FF["ffmpeg + TTS<br/>one normalised MP3"]
+    end
+
+    subgraph Speakers["Speakers (playback only)"]
+        CAST["Chromecast / Nest<br/>Cast groups"]
+        SONOS["Sonos S2<br/>audioClip, ducks + resumes"]
+        DLNA["Sonos S1 / DLNA<br/>UPnP AVTransport"]
+    end
+
+    subgraph Devices["Phones and room stations"]
+        ST["🖥️ Room station"]
+        P2["📱 Other phones"]
+    end
+
+    P1 -- "POST /api/announce" --> API
+    HA -- "POST /api/announce" --> API
+    API --> FF
+    FF --> CAST & SONOS & DLNA
+    API -- "live clip or Web Push" --> ST & P2
+    P1 <== "📞 WebRTC call audio, peer to peer<br/>(server only relays signaling)" ==> ST
 ```
 
-Speakers can only play audio; they have no microphone. So they're announcement targets only: you talk, release, and the clip plays about a second later. Live two-way audio is for phones, tablets and stations.
+Speakers can only play audio; they have no microphone. So they're announcement targets only: you talk, release, and the clip plays about a second later. Live two-way audio is for phones, tablets and stations, and it goes directly between the two devices. The server only relays the call setup.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/phone-talk.png" alt="Talk"><br><sub><b>Talk</b>: pick rooms, groups, speakers or devices</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/phone-recording.png" alt="Recording"><br><sub><b>Push to talk</b>: hold, or tap to start and stop</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/phone-call.png" alt="Calls"><br><sub><b>Call</b>: phones and room stations, with drop-in</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/phone-dropin.png" alt="In a call"><br><sub><b>Drop-in call</b>: WebRTC, peer to peer</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/phone-incoming.png" alt="Incoming call"><br><sub><b>Incoming call</b> from a room station</sub></td>
+    <td align="center"><img src="docs/screenshots/phone-activity.png" alt="Activity"><br><sub><b>Activity</b>: where each announcement played</sub></td>
+    <td align="center"><img src="docs/screenshots/phone-speakers.png" alt="Speakers"><br><sub><b>Speakers</b>: alias, volume, hide, test</sub></td>
+    <td align="center"><img src="docs/screenshots/phone-groups.png" alt="Groups"><br><sub><b>Groups</b>: any mix of speakers and devices</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/phone-talk-dark.png" alt="Dark mode"><br><sub>Follows the system <b>dark mode</b></sub></td>
+    <td align="center"><img src="docs/screenshots/phone-activity-dark.png" alt="Activity, dark"><br><sub>Activity, dark</sub></td>
+    <td align="center"><img src="docs/screenshots/phone-settings.png" alt="Device settings"><br><sub><b>This device</b>: name, station, auto-answer, notifications</sub></td>
+    <td align="center"><img src="docs/screenshots/login.png" alt="Sign in"><br><sub><b>Sign in</b> once per device</sub></td>
+  </tr>
+</table>
+
+**Room station** (iPad in landscape):
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/station-announcement.png" alt="Room station receiving an announcement"><br><sub>Receiving an announcement</sub></td>
+    <td width="50%"><img src="docs/screenshots/station-call.png" alt="Room station in a call"><br><sub>In a call with a phone</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/station.png" alt="Room station idle"><br><sub>Idle: big talk button, chimes, one-tap room calls</sub></td>
+    <td><img src="docs/screenshots/station-dark.png" alt="Room station, dark"><br><sub>Dark mode</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots are from the automated end-to-end run: real server, headless Chrome devices with simulated microphones, and simulated Cast speakers.</sub>
 
 ## Quick start
 
@@ -138,6 +192,7 @@ Chimes: `alert`, `chime`, `dingdong`, `doorbell`, `gentle`.
 | `MEDIA_BASE_URL` | `http://<lan-ip>:<port>` | Base URL speakers use to fetch clips. Set it if auto-detection picks the wrong interface |
 | `DEFAULT_VOLUME` | `0` | Announcement volume (1–100) for speakers without their own setting. `0` leaves the volume alone |
 | `DISCOVERY_INTERVAL` | `60` | Seconds between speaker scans (`0` disables) |
+| `STATIC_SPEAKERS` | *(unset)* | Speakers that discovery can't see (e.g. on another VLAN), as JSON: `[{"kind":"cast","name":"Garage","ip":"192.168.60.20"},{"kind":"upnp","location":"http://192.168.60.21:1400/xml/device_description.xml"}]`. Cast entries accept `port`, `model` and `"group": true`; for UPnP, Sonos is detected automatically |
 | `TTS_URL` | *(unset)* | OpenAI-compatible `/v1/audio/speech` endpoint for natural voices (Kokoro-FastAPI, openedai-speech, OpenAI). Without it, the bundled **espeak-ng** is used |
 | `TTS_MODEL` / `TTS_VOICE` / `TTS_API_KEY` | `tts-1` / `alloy` / – | Passed to `TTS_URL` |
 | `ESPEAK_VOICE` | `en-us` | espeak-ng voice |

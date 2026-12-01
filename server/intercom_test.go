@@ -495,3 +495,34 @@ func TestAPITokenAndCSRF(t *testing.T) {
 		t.Errorf("cross-site PUT = %d", rec.Code)
 	}
 }
+
+func TestStaticSpeakers(t *testing.T) {
+	desc := `<?xml version="1.0"?><root><device><friendlyName>10.0.0.9 - Garage - RINCON_X</friendlyName><manufacturer>Sonos, Inc.</manufacturer>
+<UDN>uuid:RINCON_X01400</UDN><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/AV</controlURL></service></serviceList></device></root>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, desc) }))
+	defer srv.Close()
+
+	if _, err := ParseStaticSpeakers(`[{"kind":"cast"}]`); err == nil {
+		t.Error("cast without ip accepted")
+	}
+	if _, err := ParseStaticSpeakers(`[{"kind":"zigbee","ip":"1.2.3.4"}]`); err == nil {
+		t.Error("unknown kind accepted")
+	}
+	list, err := ParseStaticSpeakers(`[{"kind":"cast","name":"Patio","ip":"10.0.0.8"},{"kind":"upnp","location":"` + srv.URL + `/desc.xml","name":"Garage Sonos"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewDiscovery(0) // discovery off: static speakers still load
+	d.SetStatic(list)
+	d.Run(context.Background())
+	sp := d.Speakers()
+	if len(sp) != 2 {
+		t.Fatalf("speakers = %+v", sp)
+	}
+	if sp[0].Name != "Garage Sonos" || sp[0].Kind != "sonos" || sp[0].AVTransport != srv.URL+"/AV" {
+		t.Errorf("upnp static = %+v", sp[0])
+	}
+	if sp[1].Name != "Patio" || sp[1].Port != 8009 || sp[1].ID != "cast:static:10.0.0.8:8009" {
+		t.Errorf("cast static = %+v", sp[1])
+	}
+}

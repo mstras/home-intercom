@@ -11,7 +11,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -51,6 +53,105 @@ type Discovery struct {
 
 	trigger chan struct{}
 	OnScan  func()
+
+	static []StaticSpeaker
+}
+
+// StaticSpeaker is a speaker configured by hand (STATIC_SPEAKERS), for
+// speakers multicast discovery can't see, e.g. on another VLAN.
+//
+//	[{"kind":"cast","name":"Garage","ip":"192.168.60.20"},
+//	 {"kind":"upnp","location":"http://192.168.60.21:1400/xml/device_description.xml"}]
+type StaticSpeaker struct {
+	Kind     string `json:"kind"` // cast | upnp (Sonos is detected from the description)
+	Name     string `json:"name,omitempty"`
+	IP       string `json:"ip,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Location string `json:"location,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Group    bool   `json:"group,omitempty"`
+}
+
+func ParseStaticSpeakers(raw string) ([]StaticSpeaker, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var list []StaticSpeaker
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return nil, fmt.Errorf("STATIC_SPEAKERS: %w", err)
+	}
+	for i, s := range list {
+		switch s.Kind {
+		case "cast":
+			if net.ParseIP(s.IP) == nil {
+				return nil, fmt.Errorf("STATIC_SPEAKERS[%d]: cast speakers need an \"ip\"", i)
+			}
+		case "upnp", "sonos", "dlna":
+			if _, err := url.ParseRequestURI(s.Location); err != nil {
+				return nil, fmt.Errorf("STATIC_SPEAKERS[%d]: upnp speakers need a \"location\" (device description URL)", i)
+			}
+		default:
+			return nil, fmt.Errorf("STATIC_SPEAKERS[%d]: kind must be \"cast\" or \"upnp\"", i)
+		}
+	}
+	return list, nil
+}
+
+// SetStatic registers hand-configured speakers. Cast ones appear at once;
+// UPnP ones after their description has been fetched (at every scan).
+func (d *Discovery) SetStatic(list []StaticSpeaker) {
+	d.mu.Lock()
+	d.static = list
+	d.mu.Unlock()
+}
+
+func (d *Discovery) loadStatic(ctx context.Context) {
+	d.mu.RLock()
+	list := d.static
+	d.mu.RUnlock()
+	if len(list) == 0 {
+		return
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	never := time.Now().Add(100 * 365 * 24 * time.Hour)
+	var found []*Speaker
+	for _, st := range list {
+		switch st.Kind {
+		case "cast":
+			port := st.Port
+			if port == 0 {
+				port = 8009
+			}
+			name := st.Name
+			if name == "" {
+				name = st.IP
+			}
+			id := fmt.Sprintf("cast:static:%s:%d", st.IP, port)
+			model := st.Model
+			if model == "" {
+				model = "Cast device"
+			}
+			found = append(found, &Speaker{ID: id, Name: name, Kind: "cast", IP: st.IP, Port: port,
+				Manufacturer: "Google Cast", Model: model, IsGroup: st.Group, LastSeen: never})
+		default:
+			sp := fetchUPnP(ctx, client, st.Location, "")
+			if sp == nil {
+				log.Printf("static speaker %s: no usable UPnP description", st.Location)
+				continue
+			}
+			if st.Name != "" {
+				sp.Name = st.Name
+			}
+			sp.LastSeen = never
+			found = append(found, sp)
+		}
+	}
+	d.mu.Lock()
+	for _, sp := range found {
+		d.speakers[sp.ID] = sp
+	}
+	d.mu.Unlock()
 }
 
 func NewDiscovery(interval time.Duration) *Discovery {
@@ -73,6 +174,10 @@ func (d *Discovery) Trigger() {
 
 func (d *Discovery) Run(ctx context.Context) {
 	if !d.Enabled() {
+		d.loadStatic(ctx)
+		if d.OnScan != nil {
+			d.OnScan()
+		}
 		return
 	}
 	timer := time.NewTimer(time.Second)
@@ -141,6 +246,7 @@ func (d *Discovery) scan(ctx context.Context) {
 	d.scanning = true
 	d.mu.Unlock()
 
+	d.loadStatic(ctx)
 	srcs := multicastSources()
 	now := time.Now()
 
@@ -445,6 +551,24 @@ func speakerFromDesc(desc *upnpDesc, location, usn string) *Speaker {
 	return s
 }
 
+// fetchUPnP downloads a device description and builds a Speaker from it.
+func fetchUPnP(ctx context.Context, client *http.Client, loc, usn string) *Speaker {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loc, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var desc upnpDesc
+	if err := xml.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&desc); err != nil {
+		return nil
+	}
+	return speakerFromDesc(&desc, loc, usn)
+}
+
 func ssdpDiscover(ctx context.Context, srcs []net.IP, wait time.Duration) []*Speaker {
 	var mu sync.Mutex
 	locations := map[string]string{} // location -> USN
@@ -491,20 +615,7 @@ func ssdpDiscover(ctx context.Context, srcs []net.IP, wait time.Duration) []*Spe
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, loc, nil)
-			if err != nil {
-				return
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				return
-			}
-			defer resp.Body.Close()
-			var desc upnpDesc
-			if err := xml.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&desc); err != nil {
-				return
-			}
-			s := speakerFromDesc(&desc, loc, usn)
+			s := fetchUPnP(ctx, client, loc, usn)
 			if s == nil {
 				return
 			}
