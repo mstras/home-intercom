@@ -1,0 +1,20 @@
+services:
+  intercom:
+    image: ghcr.io/mstras/home-intercom:latest
+    container_name: home-intercom
+    # Host networking is required: speaker discovery uses mDNS/SSDP multicast,
+    # and speakers must be able to fetch clips from this host's LAN address.
+    network_mode: host
+    environment:
+      - TZ=America/New_York
+      - INTERCOM_PASSWORD=change-me        # household sign-in
+      # - API_TOKEN=long-random-string     # for Home Assistant / scripts
+      # - INTERCOM_TLS_PORT=8453           # built-in self-signed HTTPS (if no reverse proxy)
+      # - DEFAULT_VOLUME=45                # announcement volume when a speaker has none set
+      # - TTS_URL=http://192.168.50.229:8880/v1/audio/speech   # e.g. Kokoro-FastAPI
+      # - TTS_VOICE=af_heart
+      # - TTS_MODEL=kokoro
+      # - ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.example.com:3478","username":"u","credential":"p"}]
+    volumes:
+      - ./config:/config
+    restart: unless-stopped

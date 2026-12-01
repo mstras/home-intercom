@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · Home Intercom</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fed'/%3E%3Cpath d='M9 22h14l-7-8z' fill='white'/%3E%3Cpath d='M8 17a9 9 0 0 1 16 0' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f9fafb; --line: #e4e7ec;
+    --text: #101828; --muted: #667085; --accent: #2f6fed; --accent-hover: #2459c9;
+    --bad: #d92d20; --bad-soft: #fde8e6; --ring: rgba(47,111,237,.22);
+    --shadow: 0 1px 2px rgba(16,24,40,.05), 0 8px 24px rgba(16,24,40,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --panel: #151b23; --panel-2: #1a212b; --line: #262f3b;
+      --text: #e6edf3; --muted: #9aa6b2; --accent: #5b8def; --accent-hover: #74a0f3;
+      --bad: #f85149; --bad-soft: #3a1715; --ring: rgba(91,141,239,.3); --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: grid; place-items: center; padding: 24px; }
+  main { width: 100%; max-width: 380px; }
+  .brand { display: flex; align-items: center; gap: 12px; justify-content: center; margin-bottom: 22px; }
+  .logo { width: 44px; height: 44px; border-radius: 12px; background: var(--accent); display: grid; place-items: center; }
+  .brand h1 { margin: 0; font-size: 21px; letter-spacing: -.01em; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 26px 24px 22px; }
+  .card h2 { margin: 0 0 4px; font-size: 17px; }
+  .card p.sub { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .field { margin-bottom: 16px; }
+  input[type=text], input[type=password] { width: 100%; font: inherit; font-size: 14px; color: var(--text);
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    transition: border-color .15s, box-shadow .15s; }
+  input[type=text]:focus, input[type=password]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--ring); }
+  .pw { position: relative; }
+  .pw input { padding-right: 64px; }
+  .pw button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none;
+    color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+  .pw button:hover { color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 8px; margin: 4px 0 20px; color: var(--muted); font-size: 13px; }
+  .row input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+  .row label { font-weight: 400; margin: 0; cursor: pointer; }
+  button.submit { width: 100%; border: 0; border-radius: 10px; padding: 11px 14px; background: var(--accent); color: #fff;
+    font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: background .15s; }
+  button.submit:hover { background: var(--accent-hover); }
+  button.submit:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--ring); }
+  .error { display: flex; gap: 10px; align-items: flex-start; background: var(--bad-soft); color: var(--bad);
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 18px; font-size: 13px; font-weight: 600; }
+  .error svg { flex: none; margin-top: 2px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M6 19h12l-6-7z" fill="#fff"/><path d="M4.5 14.5a8.5 8.5 0 0 1 15 0" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M8 13a4.6 4.6 0 0 1 8 0" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>
+    </div>
+    <h1>Home Intercom</h1>
+  </div>
+
+  <form class="card" method="post" action="/login" autocomplete="on">
+    <h2>Sign in</h2>
+    <p class="sub">Sign in once on each phone, tablet or room station.</p>
+
+    {{if .Error}}
+    <div class="error" role="alert">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/><path d="M12 7v6M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>{{.Error}}</span>
+    </div>
+    {{end}}
+
+    <input type="hidden" name="next" value="{{.Next}}">
+
+    <div class="field">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username"
+        autocapitalize="none" spellcheck="false" required {{if not .Username}}autofocus{{end}}>
+    </div>
+
+    <div class="field">
+      <label for="password">Password</label>
+      <div class="pw">
+        <input type="password" id="password" name="password" autocomplete="current-password" required {{if .Username}}autofocus{{end}}>
+        <button type="button" id="toggle" aria-controls="password" aria-label="Show password">Show</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <input type="checkbox" id="remember" name="remember" value="1" checked>
+      <label for="remember">Keep this device signed in</label>
+    </div>
+
+    <button class="submit" type="submit">Sign in</button>
+  </form>
+
+  <footer>home-intercom</footer>
+</main>
+<script>
+  const t = document.getElementById("toggle"), p = document.getElementById("password");
+  t.addEventListener("click", () => {
+    const show = p.type === "password";
+    p.type = show ? "text" : "password";
+    t.textContent = show ? "Hide" : "Show";
+    t.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    p.focus();
+  });
+</script>
+</body>
+</html>
